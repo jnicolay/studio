@@ -1,0 +1,342 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Studio — Kalender</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <header>
+        <nav>
+            <a class="logo" href="/">studio.</a>
+
+            <div class="navigation">
+                <a class="active" href="/">Kalender</a>
+                <a href="/rooms">Räume</a>
+                <span>Buchungen</span>
+            </div>
+        </nav>
+    </header>
+
+    <main class="calendar-page">
+
+        <section class="calendar-header">
+
+            <div>
+                <p class="eyebrow">Campus / Raumplanung</p>
+                <h1>Kalender</h1>
+            </div>
+
+        </section>
+
+        <div class="calendar-toolbar">
+
+            <div class="date-navigation">
+
+                <a class="nav-button"
+                href="{{ url_for('home', date=previous_day) }}">
+                    &#8249;
+                </a>
+
+                <a class="today-button"
+                href="{{ url_for('home', date=today) }}">
+                    Heute
+                </a>
+
+                <a class="nav-button"
+                href="{{ url_for('home', date=next_day) }}">
+                    &#8250;
+                </a>
+
+                <h2 class="current-date">
+                    {{ display_date }}
+                </h2>
+
+            </div>
+
+            <form action="/" method="GET">
+
+                <input type="date"
+                    name="date"
+                    value="{{ selected_date }}"
+                    onchange="this.form.submit()">
+
+            </form>
+
+        </div>
+
+            
+        <div class="calendar-wrapper">
+
+            <div class="calendar-grid"
+                id="calendar-grid"
+
+                data-date="{{ selected_date }}"
+                data-start-hour="{{ hours[0] }}"
+                data-end-hour="{{ hours[-1] + 1 }}"
+                data-hour-height="{{ hour_height }}"
+
+                style="
+                    --room-count: {{ rooms | length }};
+                    --hour-height: {{ hour_height }}px;
+                ">
+
+                <!-- Überschriften -->
+
+                <div class="corner">Zeit</div>
+
+                {% for room in rooms %}
+
+                    <div class="room-heading">
+                        <strong>{{ room["name"] }}</strong>
+                        <small>{{ room["equipment"] }}</small>
+                    </div>
+
+                {% endfor %}
+
+
+                <!-- Uhrzeiten -->
+
+                <div class="time-column">
+
+                    {% for hour in hours %}
+
+                        <div class="hour-label">
+                            {{ "%02d"|format(hour) }}:00
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+
+
+                <!-- Raumspalten -->
+
+                {% for room in rooms %}
+
+                    <div class="room-column">
+       
+                        {% for hour in hours %}
+                            {% for minute in [0, 15, 30, 45] %}
+
+                                {% set slot_minutes = hour * 60 + minute %}
+
+                                {% set is_past = is_past_day or
+                                    (selected_date == today and
+                                    slot_minutes <= current_minutes) %}
+
+                                <button class="hour-slot"
+                                        type="button"
+                                        data-room="{{ room['id'] }}"
+                                        data-name="{{ room['name'] }}"
+                                        data-time="{{ '%02d:%02d' | format(hour, minute) }}"
+                                        onclick="openBooking(this)"
+
+                                        {% if is_past %}
+                                            disabled
+                                        {% endif %}>
+
+                                </button>
+
+                            {% endfor %}
+                        {% endfor %}
+
+                        {% for booking in bookings %}
+
+                            {% if booking["room_id"] == room["id"] %}
+
+                                <button class="booking"
+                                    type="button"
+
+                                    data-id="{{ booking['id'] }}"
+                                    data-room="{{ room['id'] }}"
+                                    data-name="{{ room['name'] }}"
+                                    data-title="{{ booking['title'] }}"
+                                    data-date="{{ selected_date }}"
+                                    data-start="{{ booking['start_time'] }}"
+                                    data-end="{{ booking['end_time'] }}"
+
+                                    onclick="openEditBooking(this)"
+
+                                    style="
+                                        top: {{ booking['top'] }}px;
+                                        height: {{ booking['height'] }}px;
+                                    ">
+
+                                    <strong>
+                                        {{ booking["title"] }}
+                                    </strong>
+
+                                    <small>
+                                        {{ booking["start_time"] }}
+                                        –
+                                        {{ booking["end_time"] }}
+                                    </small>
+
+                                </button>
+
+                            {% endif %}
+
+                        {% endfor %}
+
+                    </div>
+
+                {% endfor %}
+                <div id="current-time-line">
+                    <span id="current-time-label"></span>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <dialog id="booking-dialog">
+
+        <div class="dialog-header">
+
+            <h2 id="dialog-title">Neue Buchung</h2>
+
+            <input type="hidden"
+                    name="booking_id"
+                    id="booking-id">
+
+            <button type="button"
+                    class="close-button"
+                    onclick="closeBooking()">
+                &times;
+            </button>
+
+        </div>
+
+        <form action="/book"
+            method="POST"
+            id="booking-form"
+            class="booking-form">
+
+            <input type="hidden"
+                name="booking_id"
+                id="booking-id">
+
+            <input type="hidden"
+                name="mode"
+                id="booking-mode"
+                value="create">
+
+            <input type="hidden"
+                name="room_id"
+                id="booking-room">
+
+            <label>Raum</label>
+
+            <input type="text"
+                id="booking-room-name"
+                readonly>
+
+            <label>Datum</label>
+
+            <input type="date"
+                name="date"
+                id="booking-date"
+                value="{{ selected_date }}"
+                min="{{ today }}"
+                required>
+
+            <label>Titel</label>
+
+            <input type="text"
+                name="title"
+                id="booking-title"
+                placeholder="Probe, Unterricht, Komposition"
+                required>
+
+            <div class="time-fields">
+
+                <div>
+                    <label for="booking-start">Startzeit</label>
+
+                    <select name="start_time"
+                            id="booking-start"
+                            required>
+
+                        {% for time in time_options[:-1] %}
+
+                            <option value="{{ time }}">
+                                {{ time }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+                <div>
+                    <label for="booking-end">Endzeit</label>
+
+                    <select name="end_time"
+                            id="booking-end"
+                            required>
+
+                        {% for time in time_options %}
+
+                            <option value="{{ time }}">
+                                {{ time }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+            </div>
+
+            <div id="availability-info"
+                class="availability-info"
+                aria-live="polite"
+                hidden>
+
+                <strong id="availability-title"></strong>
+
+                <p id="availability-description"></p>
+
+            </div>
+
+            <p id="booking-error"
+            class="booking-error"
+            role="alert"
+            hidden>
+            </p>
+
+            <button type="submit"
+                    id="booking-submit"
+                    class="primary-button">
+
+                Buchung bestätigen
+
+            </button>
+
+            <button type="button"
+                    id="delete-booking-button"
+                    class="delete-button"
+                    onclick="deleteBooking()"
+                    hidden>
+                Buchung löschen
+            </button>
+
+        </form>
+
+    </dialog>
+
+    <script src="{{ url_for('static', filename='script.js') }}">
+    </script>
+
+</body>
+</html>

@@ -1,0 +1,974 @@
+
+/* DESIGN SYSTEM */
+
+:root {
+    --background: #f5f5f7;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --secondary: #86868b;
+    --accent: #0071e3;
+    --border: #e5e5e7;
+}
+
+
+/* RESET */
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--background);
+    color: var(--text);
+
+    font-family: -apple-system, BlinkMacSystemFont,
+                 "Segoe UI", sans-serif;
+
+    -webkit-font-smoothing: antialiased;
+}
+
+
+/* NAVIGATION */
+
+header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+nav {
+    max-width: 1100px;
+    height: 64px;
+    padding: 0 32px;
+    margin: auto;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.logo {
+    font-size: 26px;
+    font-weight: 750;
+    letter-spacing: -1.5px;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.navigation {
+    display: flex;
+    gap: 32px;
+    font-size: 14px;
+    color: var(--secondary);
+}
+
+.navigation .active {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.navigation a:hover {
+    color: var(--accent);
+}
+
+
+/* MAIN CONTENT */
+
+main {
+    max-width: 1000px;
+    margin: auto;
+    padding: 0 32px;
+}
+
+
+/* HERO */
+
+.hero {
+    padding: 80px 0 64px;
+}
+
+.eyebrow {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--secondary);
+}
+
+h1 {
+    font-size: clamp(40px, 7vw, 72px);
+    font-weight: 650;
+    letter-spacing: -0.055em;
+    line-height: 1.05;
+
+    margin: 18px 0;
+}
+
+.subtitle {
+    font-size: 19px;
+    line-height: 1.5;
+    color: #6e6e73;
+}
+
+
+/* SECTION */
+
+.section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+}
+
+h2 {
+    font-size: 23px;
+    font-weight: 600;
+    letter-spacing: -0.7px;
+    margin: 0;
+}
+
+.section-header span {
+    font-size: 13px;
+    color: var(--secondary);
+}
+
+
+/* CALENDAR PAGE */
+
+.calendar-page {
+    max-width: 1600px;
+    padding: 0 40px 40px;
+}
+
+.calendar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 36px 0;
+}
+
+.calendar-header h1 {
+    font-size: 42px;
+    margin: 10px 0;
+}
+
+input[type="date"] {
+    font: inherit;
+    padding: 10px 14px;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+
+/* CALENDAR TABLE */
+
+.calendar-wrapper {
+    overflow: auto;
+    max-height: 75vh;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.calendar {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+}
+
+.calendar th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+
+    background: white;
+    min-width: 140px;
+    width: 140px;
+
+    padding: 18px 10px;
+    font-size: 14px;
+    font-weight: 600;
+
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+}
+
+.calendar th:first-child {
+    width: 75px;
+    left: 0;
+    z-index: 3;
+}
+
+.calendar th small {
+    display: block;
+    margin-top: 5px;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--secondary);
+}
+
+.calendar td {
+    height: 64px;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+}
+
+.calendar .time {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+
+    background: white;
+    text-align: center;
+    vertical-align: top;
+    padding-top: 8px;
+
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+.slot {
+    background: white;
+    transition: background 0.15s ease;
+}
+
+.slot:hover {
+    background: #edf3fc;
+}
+
+
+/* RESPONSIVE */
+
+@media (max-width: 600px) {
+
+    .calendar-page {
+        padding: 0 16px 20px;
+    }
+
+    .calendar-header h1 {
+        font-size: 30px;
+    }
+
+}
+
+
+/* ROOM LIST */
+
+.room-list {
+    background: var(--surface);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.room {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    padding: 22px 28px;
+    border-bottom: 1px solid var(--border);
+
+    transition: background 0.2s ease;
+}
+
+.room:last-child {
+    border-bottom: none;
+}
+
+.room:hover {
+    background: #fafafa;
+}
+
+.room h3 {
+    margin: 0 0 5px;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.room p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--secondary);
+}
+
+.room-details {
+    font-size: 13px;
+    color: #6e6e73;
+}
+
+.empty {
+    padding: 28px;
+    color: var(--secondary);
+}
+
+
+/* CALENDAR LAYOUT */
+
+.calendar-wrapper {
+    overflow: auto;
+    max-height: 75vh;
+
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.calendar-grid {
+    display: grid;
+
+    grid-template-columns:
+        72px repeat(var(--room-count), minmax(150px, 1fr));
+}
+
+
+/* COLUMN HEADERS */
+
+.corner,
+.room-heading {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+
+    background: white;
+    height: 64px;
+    padding: 16px;
+
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+}
+
+.corner {
+    left: 0;
+    z-index: 4;
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+.room-heading {
+    text-align: center;
+}
+
+.room-heading strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.room-heading small {
+    display: block;
+    font-size: 11px;
+    color: var(--secondary);
+    margin-top: 4px;
+}
+
+
+/* TIME COLUMN */
+
+.time-column {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+
+    background: white;
+    border-right: 1px solid var(--border);
+}
+
+.hour-label {
+    height: var(--hour-height);
+    padding-top: 8px;
+
+    text-align: center;
+    font-size: 11px;
+    color: var(--secondary);
+
+    border-bottom: 1px solid var(--border);
+}
+
+
+/* ROOM COLUMNS */
+
+.room-column {
+    position: relative;
+    border-right: 1px solid var(--border);
+}
+
+.hour-slot {
+    display: block;
+    width: 100%;
+    height: calc(var(--hour-height) / 4);
+
+    padding: 0;
+    border: none;
+    border-bottom: 1px solid #f0f0f2;
+    background: white;
+
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.hour-slot:hover {
+    background: #f5f8fc;
+}
+
+
+/* BOOKING BLOCKS */
+
+.booking {
+    position: absolute;
+
+    left: 4px;
+    right: 4px;
+
+    background: #e4edfa;
+    border-left: 3px solid #3478c6;
+    border-radius: 4px;
+
+    padding: 7px 9px;
+    overflow: hidden;
+
+    color: #24548b;
+    cursor: default;
+
+    transition: background 0.15s ease;
+}
+
+.booking:hover {
+    background: #d5e5fa;
+}
+
+.booking strong {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.booking small {
+    display: block;
+    font-size: 10px;
+    margin-top: 4px;
+    white-space: nowrap;
+}
+
+/* CALENDAR TOOLBAR */
+
+.calendar-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+
+    padding-bottom: 20px;
+}
+
+.date-navigation {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+
+/* NAVIGATION BUTTONS */
+
+.nav-button,
+.today-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    height: 36px;
+
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+
+    transition: background 0.15s ease;
+}
+
+.nav-button {
+    width: 36px;
+    font-size: 24px;
+}
+
+.today-button {
+    padding: 0 16px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.nav-button:hover,
+.today-button:hover {
+    background: #eaeaec;
+}
+
+
+/* SELECTED DATE */
+
+.current-date {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.4px;
+    margin-left: 16px;
+}
+
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+
+    .calendar-toolbar {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .current-date {
+        font-size: 14px;
+        margin-left: 8px;
+    }
+
+}
+
+
+
+/* FOOTER */
+
+footer {
+    display: flex;
+    justify-content: space-between;
+    padding: 40px 0;
+
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+
+    nav {
+        padding: 0 20px;
+    }
+
+    main {
+        padding: 0 20px;
+    }
+
+    .navigation {
+        gap: 16px;
+        font-size: 12px;
+    }
+
+    .hero {
+        padding: 48px 0;
+    }
+
+    .room {
+        padding: 20px;
+    }
+
+    .subtitle {
+        font-size: 16px;
+    }
+
+    footer {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+}
+
+/* CLICKABLE TIME SLOTS */
+
+
+/* CALENDAR TIME GRID */
+
+.hour-label {
+    box-sizing: border-box;
+    height: var(--hour-height);
+    padding-top: 8px;
+
+    text-align: center;
+    font-size: 11px;
+    color: var(--secondary);
+
+    border-bottom: 1px solid var(--border);
+}
+
+.hour-slot {
+    display: block;
+    box-sizing: border-box;
+
+    width: 100%;
+    height: calc(var(--hour-height) / 4);
+
+    padding: 0;
+    margin: 0;
+
+    border: none;
+    border-bottom: 1px solid #f0f0f2;
+
+    background: white;
+    cursor: pointer;
+}
+
+.hour-slot:nth-child(4n + 2) {
+    border-bottom-color: #e9e9eb;
+}
+
+.hour-slot:nth-child(4n) {
+    border-bottom-color: var(--border);
+}
+
+.hour-slot:hover {
+    background: #eaf2fc;
+}
+
+.hour-slot:disabled,
+.hour-slot:disabled:hover {
+    background: #f2f2f4;
+    cursor: not-allowed;
+}
+
+
+/* BOOKING DIALOG */
+
+dialog {
+    width: 440px;
+    max-width: calc(100% - 32px);
+
+    padding: 28px;
+
+    border: 1px solid var(--border);
+    border-radius: 12px;
+
+    background: white;
+    color: var(--text);
+
+    box-shadow: 0 20px 70px rgba(0, 0, 0, 0.12);
+}
+
+dialog::backdrop {
+    background: rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(5px);
+}
+
+.dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    margin-bottom: 24px;
+}
+
+.close-button {
+    width: 28px;
+    height: 28px;
+
+    border: none;
+    border-radius: 50%;
+
+    background: #f0f0f2;
+    color: #6e6e73;
+
+    font-size: 20px;
+    cursor: pointer;
+}
+
+
+/* BOOKING FORM */
+
+.booking-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.booking-form label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: #6e6e73;
+
+    margin-top: 8px;
+}
+
+.booking-form input {
+    width: 100%;
+
+    padding: 12px;
+    font: inherit;
+    font-size: 14px;
+
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: white;
+}
+
+.booking-form input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.booking-form input[readonly] {
+    background: #f5f5f7;
+    color: #6e6e73;
+}
+
+.time-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.time-fields label {
+    margin-bottom: 10px;
+}
+
+
+/* PRIMARY BUTTON */
+
+.primary-button {
+    background: var(--accent);
+    color: white;
+
+    padding: 13px 20px;
+    margin-top: 20px;
+
+    border: none;
+    border-radius: 7px;
+
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.primary-button:hover {
+    background: #0065cc;
+}
+
+/* PAST TIME SLOTS */
+
+.hour-slot:disabled {
+    background: #f2f2f4;
+    cursor: not-allowed;
+}
+
+.hour-slot:disabled:hover {
+    background: #f2f2f4;
+}
+
+
+/* CURRENT TIME INDICATOR */
+
+.calendar-grid {
+    position: relative;
+    width: max-content;
+    min-width: 100%;
+}
+
+#current-time-line {
+    display: none;
+
+    position: absolute;
+    left: 72px;
+    right: 0;
+
+    height: 1.5px;
+    background: #ff3b30;
+
+    z-index: 5;
+    pointer-events: none;
+}
+
+
+/* RED DOT */
+
+#current-time-line::before {
+    content: "";
+
+    position: absolute;
+    left: -4px;
+    top: -3px;
+
+    width: 8px;
+    height: 8px;
+
+    background: #ff3b30;
+    border-radius: 50%;
+}
+
+
+/* CURRENT TIME LABEL */
+
+#current-time-label {
+    position: absolute;
+
+    right: calc(100% + 7px);
+    top: -9px;
+
+    padding: 3px 5px;
+
+    background: #a10ed2;
+    color: white;
+
+    border-radius: 4px;
+
+    font-size: 11px;
+    font-weight: 600;
+
+    font-variant-numeric: tabular-nums;
+}
+
+.booking-form select {
+    width: 100%;
+    padding: 12px;
+
+    font: inherit;
+    font-size: 14px;
+    color: var(--text);
+
+    border: 1px solid var(--border);
+    border-radius: 6px;
+
+    background: white;
+    cursor: pointer;
+}
+
+.booking-form select:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+
+/* ROOM AVAILABILITY */
+
+.availability-info {
+    padding: 12px 0;
+    margin-top: 6px;
+
+    border-top: 1px solid var(--border);
+}
+
+.availability-info strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.availability-info p {
+    margin: 6px 0 0;
+
+    font-size: 12px;
+    line-height: 1.5;
+    color: #6e6e73;
+}
+
+
+/* INLINE BOOKING ERROR */
+
+.booking-error {
+    font-size: 13px;
+    line-height: 1.5;
+
+    color: #b42318;
+    background: #fff2f0;
+
+    padding: 12px;
+    border-radius: 6px;
+
+    margin: 4px 0;
+}
+
+
+/* DISABLED BUTTON */
+
+.primary-button:disabled {
+    background: #e5e5e7;
+    color: #86868b;
+    cursor: not-allowed;
+}
+
+.booking-form select:disabled {
+    background: #f5f5f7;
+    color: #86868b;
+}
+
+
+/* INTERACTIVE BOOKINGS */
+
+.booking {
+    border: none;
+    border-left: 3px solid #3478c6;
+
+    width: calc(100% - 8px);
+
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.booking:hover {
+    background: #d0e2f9;
+}
+
+.booking:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+
+/* DELETE BOOKING */
+
+.delete-button {
+    border: none;
+    background: transparent;
+
+    padding: 12px;
+    margin-top: 2px;
+
+    color: #d93025;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+
+    cursor: pointer;
+    border-radius: 6px;
+}
+
+.delete-button:hover {
+    background: #fff1ef;
+}
+
+.delete-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+
+/* READ-ONLY BOOKING DETAILS */
+
+.booking-form input:disabled,
+.booking-form select:disabled {
+    background: #f5f5f7;
+    color: #6e6e73;
+    cursor: default;
+}
+
+
+/* ENSURE HIDDEN ELEMENTS STAY HIDDEN */
+
+[hidden] {
+    display: none !important;
+}
