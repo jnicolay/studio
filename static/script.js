@@ -250,6 +250,7 @@ function openBooking(element) {
     // Raum und Datum übernehmen
     $("booking-room").value = roomId;
     $("booking-room-name").value = roomName;
+    updateBookingRoomDetails(roomId);
     $("booking-date").value = calendar.dataset.date;
 
     // Standarddauer: 60 Minuten
@@ -331,6 +332,7 @@ function openEditBooking(element) {
 
     $("booking-room").value = booking.room;
     $("booking-room-name").value = booking.name;
+    updateBookingRoomDetails(booking.room);
     const titleSelect = $("booking-title");
 
     // Ältere Buchungen mit freiem Titel weiterhin unterstützen.
@@ -460,9 +462,9 @@ function updateCurrentTime() {
 
     }
 
-    // Tatsächliche Höhe der Raumspalten verwenden
+        // Tatsächliche Höhe der Raumspalten verwenden
     const roomColumn = calendar.querySelector(
-        ".room-column"
+        ".room-column:not([hidden])"
     );
 
     if (!roomColumn) {
@@ -1344,39 +1346,4 @@ document.addEventListener(
         $("booking-end").addEventListener(
             "change",
             updateSubmitButton
-        );
-
-        // Formular speichern
-        $("booking-form").addEventListener(
-            "submit",
-            saveBooking
-        );
-
-        // Dialog geschlossen:
-        // alte API-Anfragen ungültig machen.
-        $("booking-dialog").addEventListener(
-            "close",
-            resetDialogState
-        );
-
-        // Escape während des Speicherns verhindern
-        $("booking-dialog").addEventListener(
-            "cancel",
-            event => {
-
-                if (busy) {
-
-                    event.preventDefault();
-
-                }
-
-            }
-        );
-
-        console.log(
-            "Studio erfolgreich initialisiert."
-        );
-
-    }
-
-);
+   

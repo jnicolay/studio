@@ -74,7 +74,107 @@
             </form>
 
         </div>
+        <div class="calendar-filters">
 
+            <div class="filter-field">
+
+                <label for="instrument-filter">
+                    Instrument
+                </label>
+
+                <select id="instrument-filter">
+
+                    <option value="">Alle Instrumente</option>
+
+                    <option value="Klavier">Klavier</option>
+                    <option value="Flügel">Flügel</option>
+                    <option value="Keyboard">Keyboard</option>
+                    <option value="Digitalpiano">Digitalpiano</option>
+                    <option value="Cello">Cello</option>
+                    <option value="Kontrabass">Kontrabass</option>
+                    <option value="Cembalo">Cembalo</option>
+                    <option value="Orgel">Orgel</option>
+                    <option value="Schlagzeug">Schlagzeug</option>
+                    <option value="Percussion">Percussion</option>
+                    <option value="Marimba">Marimba</option>
+                    <option value="Vibraphon">Vibraphon</option>
+                    <option value="Harfe">Harfe</option>
+                    <option value="Synthesizer">Synthesizer</option>
+
+                </select>
+
+            </div>
+
+
+            <div class="filter-field">
+
+                <label for="availability-filter-time">
+                    Verfügbar ab
+                </label>
+
+                <select id="availability-filter-time">
+
+                    <option value="">Beliebige Uhrzeit</option>
+
+                    {% for time in time_options[:-1] %}
+
+                        <option value="{{ time }}">
+                            {{ time }}
+                        </option>
+
+                    {% endfor %}
+
+                </select>
+
+            </div>
+
+
+            <div class="filter-field">
+
+                <label for="availability-filter-duration">
+                    Benötigte Dauer
+                </label>
+
+                <select id="availability-filter-duration">
+
+                    <option value="15">15 Minuten</option>
+                    <option value="30">30 Minuten</option>
+                    <option value="45">45 Minuten</option>
+                    <option value="60" selected>1 Stunde</option>
+                    <option value="90">1,5 Stunden</option>
+                    <option value="120">2 Stunden</option>
+                    <option value="180">3 Stunden</option>
+
+                </select>
+
+            </div>
+
+
+            <label class="filter-checkbox">
+
+                <input type="checkbox"
+                    id="only-free-rooms">
+
+                Nur freie Räume
+
+            </label>
+
+
+            <button type="button"
+                    id="reset-calendar-filters"
+                    class="filter-reset">
+
+                Zurücksetzen
+
+            </button>
+
+            <span id="room-filter-count"></span>
+
+        </div>
+
+        <p id="no-matching-rooms" hidden>
+            Keine Räume entsprechen deinen Filtern.
+        </p>
             
         <div class="calendar-wrapper">
 
@@ -97,24 +197,29 @@
 
                 {% for room in rooms %}
 
-                    <div class="room-heading">
-                        <strong>{{ room["name"] }}</strong>
-                        <small>{{ room["equipment"] }}</small>
+                    <div class="room-heading"
+                        data-room-id="{{ room['id'] }}">
+
+                        <a class="room-name"
+                        href="{{ url_for('catalog.detail', room_id=room['id']) }}">
+                            {{ room["name"] }}
+                        </a>
+
                         <div class="calendar-instruments">
 
-                        {% for instrument in room_instruments.get(room["id"], []) %}
+                            {% for instrument in room_instruments.get(room["id"], []) %}
 
-                            <span class="calendar-instrument"
-                                title="{{ instrument.name }}"
-                                aria-label="{{ instrument.name }}">
+                                <span class="calendar-instrument"
+                                    title="{{ instrument.name }}">
 
-                                {{ icon(instrument.icon) }}
+                                    {{ icon(instrument.icon) }}
 
-                            </span>
+                                </span>
 
-                        {% endfor %}
+                            {% endfor %}
 
                         </div>
+
                     </div>
 
                 {% endfor %}
@@ -126,9 +231,13 @@
 
                     {% for hour in hours %}
 
-                        <div class="hour-label">
-                            {{ "%02d"|format(hour) }}:00
-                        </div>
+                <button type="button"
+                        class="hour-label time-filter-button"
+                        data-time="{{ '%02d:00'|format(hour) }}">
+
+                    {{ "%02d:00"|format(hour) }}
+
+                </button>
 
                     {% endfor %}
 
@@ -139,8 +248,19 @@
 
                 {% for room in rooms %}
 
-                    <div class="room-column">
-       
+                <div class="room-column"
+
+                    data-room-id="{{ room['id'] }}"
+
+                    data-instruments="{{ room_instruments.get(room['id'], []) | map(attribute='name') | join('|') }}"
+
+                    data-equipment="{{ room['equipment'] or '' }}"
+
+                    data-capacity="{{ room['capacity'] or '' }}"
+
+                    data-size="{{ room['size_sqm'] or '' }}"
+
+                    data-bookable="{{ room['is_bookable'] }}">       
                         {% for hour in hours %}
                             {% for minute in [0, 15, 30, 45] %}
 
@@ -185,8 +305,7 @@
 
                                     style="
                                         top: {{ booking['top'] }}px;
-                                        height: {{ booking['height'] }}px;
-                                    ">
+                                        height: {{ booking['height'] }}px;">
 
                                     <strong>
                                         {{ booking["title"] }}
@@ -257,7 +376,29 @@
             <input type="text"
                 id="booking-room-name"
                 readonly>
+            <div id="booking-room-details"
+                class="booking-room-details"
+                hidden>
 
+                <div id="booking-room-instruments"
+                    class="booking-room-instruments">
+                </div>
+
+                <div id="booking-room-metrics"
+                    class="booking-room-metrics">
+                </div>
+
+                <p id="booking-room-equipment"></p>
+
+                <a id="booking-room-detail-link"
+                target="_blank"
+                rel="noopener noreferrer">
+
+                    Raumdetails ansehen ↗
+
+                </a>
+
+            </div>
             <label>Datum</label>
 
             <input type="date"

@@ -399,20 +399,4 @@ def availability():
         AND date = ?
         AND id != ?
         ORDER BY start_time
-    """, (room_id, day.isoformat(), exclude_id)).fetchall()
-
-    connection.close()
-
-    return jsonify({
-        "room_id": room_id,
-        "date": day.isoformat(),
-        "bookings": [dict(booking) for booking in bookings],
-        "opening_hour": START_HOUR,
-        "closing_hour": END_HOUR
-    })
-
-
-# Programm starten
-if __name__ == "__main__":
-    init_db()
-    app.run(debug=True)
+    """, (room_id, day.isoformat(), exclude
