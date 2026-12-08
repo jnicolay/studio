@@ -6,8 +6,13 @@ DB_PATH = BASE_DIR / "rooms.db"
 from datetime import date, timedelta, datetime
 from flask import Flask, render_template, request, redirect, url_for, jsonify
 import sqlite3
+import os
+
+from room_catalog import catalog, instruments_by_room
 
 app = Flask(__name__)
+app.config['SECRET_KEY'] = os.environ.get('STUDIO_SECRET_KEY')
+app.register_blueprint(catalog)
 
 START_HOUR = 8
 END_HOUR = 22
@@ -91,7 +96,8 @@ def home():
     ]
     rooms = connection.execute("""
         SELECT * FROM rooms
-        ORDER BY name
+        WHERE is_active = 1
+        ORDER BY room_type, name
     """).fetchall()
 
     bookings = connection.execute("""
@@ -99,7 +105,7 @@ def home():
         WHERE date = ?
         ORDER BY start_time
     """, (selected_date.isoformat(),)).fetchall()
-
+    room_instruments = instruments_by_room(connection)
     connection.close()
 
     calendar_bookings = []
@@ -132,6 +138,7 @@ def home():
     return render_template(
         "index.html",
         rooms=rooms,
+        room_instruments=room_instruments,
         bookings=calendar_bookings,
         hours=hours,
         hour_height=HOUR_HEIGHT,
@@ -153,9 +160,11 @@ def home():
 def room_list():
     connection = get_db()
 
-    rooms = connection.execute(
-        "SELECT * FROM rooms ORDER BY name"
-    ).fetchall()
+    rooms = connection.execute("""
+        SELECT * FROM rooms
+        WHERE is_active = 1
+        ORDER BY room_type, name
+    """).fetchall()
 
     connection.close()
 
@@ -390,20 +399,4 @@ def availability():
         AND date = ?
         AND id != ?
         ORDER BY start_time
-    """, (room_id, day.isoformat(), exclude_id)).fetchall()
-
-    connection.close()
-
-    return jsonify({
-        "room_id": room_id,
-        "date": day.isoformat(),
-        "bookings": [dict(booking) for booking in bookings],
-        "opening_hour": START_HOUR,
-        "closing_hour": END_HOUR
-    })
-
-
-# Programm starten
-if __name__ == "__main__":
-    init_db()
-    app.run(debug=True)
+    """, (room_id, day.isoformat(), exclude

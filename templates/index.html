@@ -1,3 +1,4 @@
+{% from "studio_room_catalog.html" import icon %}
 
 <!DOCTYPE html>
 <html lang="de">
@@ -13,14 +14,15 @@
 </head>
 
 <body>
-
     <header>
         <nav>
             <a class="logo" href="/">studio.</a>
 
             <div class="navigation">
                 <a class="active" href="/">Kalender</a>
-                <a href="/rooms">Räume</a>
+                <a href="{{ url_for('catalog.list_rooms') }}">
+                    Räume
+                </a>
                 <span>Buchungen</span>
             </div>
         </nav>
@@ -98,6 +100,21 @@
                     <div class="room-heading">
                         <strong>{{ room["name"] }}</strong>
                         <small>{{ room["equipment"] }}</small>
+                        <div class="calendar-instruments">
+
+                        {% for instrument in room_instruments.get(room["id"], []) %}
+
+                            <span class="calendar-instrument"
+                                title="{{ instrument.name }}"
+                                aria-label="{{ instrument.name }}">
+
+                                {{ icon(instrument.icon) }}
+
+                            </span>
+
+                        {% endfor %}
+
+                        </div>
                     </div>
 
                 {% endfor %}
@@ -250,13 +267,23 @@
                 min="{{ today }}"
                 required>
 
-            <label>Titel</label>
+            <label for="booking-title">Buchungstyp</label>
 
-            <input type="text"
-                name="title"
-                id="booking-title"
-                placeholder="Probe, Unterricht, Komposition"
-                required>
+            <select name="title"
+                    id="booking-title"
+                    required>
+
+                <option value="" disabled selected>
+                    Bitte auswählen
+                </option>
+
+                <option value="Probe">Probe</option>
+                <option value="Aufnahme">Aufnahme</option>
+                <option value="Prüfung">Prüfung</option>
+                <option value="Konzert">Konzert</option>
+                <option value="Unterricht">Unterricht</option>
+
+            </select>
 
             <div class="time-fields">
 
@@ -294,49 +321,4 @@
                         {% endfor %}
 
                     </select>
-                </div>
-
-            </div>
-
-            <div id="availability-info"
-                class="availability-info"
-                aria-live="polite"
-                hidden>
-
-                <strong id="availability-title"></strong>
-
-                <p id="availability-description"></p>
-
-            </div>
-
-            <p id="booking-error"
-            class="booking-error"
-            role="alert"
-            hidden>
-            </p>
-
-            <button type="submit"
-                    id="booking-submit"
-                    class="primary-button">
-
-                Buchung bestätigen
-
-            </button>
-
-            <button type="button"
-                    id="delete-booking-button"
-                    class="delete-button"
-                    onclick="deleteBooking()"
-                    hidden>
-                Buchung löschen
-            </button>
-
-        </form>
-
-    </dialog>
-
-    <script src="{{ url_for('static', filename='script.js') }}">
-    </script>
-
-</body>
-</html>
+            
