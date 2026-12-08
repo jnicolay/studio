@@ -1,0 +1,7 @@
+{% macro icon(kind) %}<svg class="instrument-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if kind == 'grand' %}<path d="M7 32V9h11C23 1 36 6 40 17c5 14-7 19-17 19H7zM7 31h30v8H7zM10 39v5m24-5v5M13 31v8m5-8v8m5-8v8m5-8v8m5-8v8"/>
+{% elif kind in ['piano','keyboard'] %}<rect x="5" y="{{ 7 if kind=='piano' else 17 }}" width="38" height="{{ 29 if kind=='piano' else 19 }}" rx="2"/><path d="M5 25h38M11 25v11m6-11v11m6-11v11m6-11v11m6-11v11"/>{% if kind=='piano' %}<path d="M9 36v8m30-8v8M12 14h24"/>{% endif %}
+{% elif kind=='strings' %}<path d="M22 4h4v17c12-6 14 5 7 9 10 13-27 13-18 0-7-4-5-15 7-9zM24 7v36m0-4v7M38 5l5 36"/>
+{% elif kind=='drum' %}<ellipse cx="24" cy="16" rx="17" ry="6"/><path d="M7 16v18c0 8 34 8 34 0V16M7 23l8 13 9-14 9 14 8-13M10 3l20 12m9-12L19 15"/>
+{% elif kind=='organ' %}<path d="M6 35V17h6v18m0 0V11h6v24m0 0V5h6v30m0 0V11h6v24m0 0V17h6v18M5 35h38v8H5z"/>
+{% else %}<path d="M4 24h7l5-13 8 26 8-20 5 7h7"/>{% endif %}</svg>{% endmacro %}
