@@ -321,4 +321,49 @@
                         {% endfor %}
 
                     </select>
-            
+                </div>
+
+            </div>
+
+            <div id="availability-info"
+                class="availability-info"
+                aria-live="polite"
+                hidden>
+
+                <strong id="availability-title"></strong>
+
+                <p id="availability-description"></p>
+
+            </div>
+
+            <p id="booking-error"
+            class="booking-error"
+            role="alert"
+            hidden>
+            </p>
+
+            <button type="submit"
+                    id="booking-submit"
+                    class="primary-button">
+
+                Buchung bestätigen
+
+            </button>
+
+            <button type="button"
+                    id="delete-booking-button"
+                    class="delete-button"
+                    onclick="deleteBooking()"
+                    hidden>
+                Buchung löschen
+            </button>
+
+        </form>
+
+    </dialog>
+
+    <script src="{{ url_for('static', filename='script.js') }}">
+    </script>
+
+</body>
+</html>

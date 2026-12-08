@@ -206,6 +206,10 @@ function openBooking(element) {
 
     if (busy) return;
 
+    $("booking-title")
+    .querySelectorAll('[data-legacy="true"]')
+    .forEach(option => option.remove());
+
     // Alte API-Anfragen ungültig machen
     availabilityRequest++;
     availabilityReady = false;
@@ -234,7 +238,7 @@ function openBooking(element) {
 
     $("delete-booking-button").hidden = true;
 
-    $("booking-title").value = "";
+    $("booking-title").value = "Probe";
 
     // Daten des angeklickten Kalenderfeldes
     const roomId = element.dataset.room;
@@ -276,6 +280,10 @@ function openBooking(element) {
 function openEditBooking(element) {
 
     if (busy) return;
+
+    $("booking-title")
+    .querySelectorAll('[data-legacy="true"]')
+    .forEach(option => option.remove());
 
     availabilityRequest++;
     availabilityReady = false;
@@ -323,7 +331,18 @@ function openEditBooking(element) {
 
     $("booking-room").value = booking.room;
     $("booking-room-name").value = booking.name;
-    $("booking-title").value = booking.title;
+    const titleSelect = $("booking-title");
+
+    // Ältere Buchungen mit freiem Titel weiterhin unterstützen.
+    if (!Array.from(titleSelect.options).some(
+        option => option.value === booking.title
+    )) {
+        const option = new Option(booking.title, booking.title);
+        option.dataset.legacy = "true";
+        titleSelect.add(option);
+    }
+
+    titleSelect.value = booking.title;
     $("booking-date").value = booking.date;
 
     $("booking-start").value = booking.start;

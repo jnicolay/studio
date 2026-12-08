@@ -972,3 +972,30 @@ dialog::backdrop {
 [hidden] {
     display: none !important;
 }
+/* INSTRUMENTENSYMBOLE IM KALENDER */
+
+.calendar-instruments {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 5px;
+}
+
+.calendar-instrument {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #647d89;
+}
+
+.calendar-instrument svg {
+    display: block;
+    width: 23px;
+    height: 23px;
+}
+
+.calendar-instrument:hover {
+    color: #304b57;
+}
