@@ -1,1349 +1,535 @@
+/* STUDIO. — Kalender und Buchungsverwaltung
+ * 01 Zeit und Raumdaten | 02 Kalender & Filter | 03 Dialog & Verfügbarkeit
+ * 04 Speichern / Löschen | 05 Initialisierung
+ * Verbindliche Rechte und Konfliktprüfung bleiben im Flask-Backend.
+ */
+"use strict";
 
-/* =========================================================
-   STUDIO — ROOM BOOKING SYSTEM
-
-   01. Globaler Zustand
-   02. Hilfsfunktionen
-   03. Buchungsdialog
-   04. Echtzeitkalender
-   05. Verfügbarkeitsprüfung
-   06. Uhrzeit-Auswahl
-   07. Buchungen speichern
-   08. Buchungen löschen
-   09. Initialisierung
-   ========================================================= */
-
-
-/* =========================================================
-   01. GLOBALER ZUSTAND
-   ========================================================= */
-
-// Bestehende Buchungen des ausgewählten Raums
+// 01 · Zeit, Raumdaten und gemeinsamer Zustand
+const $ = id => document.getElementById(id);
+const field = name => $("booking-" + name);
+const STEP = 15;
+const CLOCK_INTERVAL = 10000;
+const READ_TIMEOUT = 12000;
+const WRITE_TIMEOUT = 25000;
+let calendar = null;
+let roomIndex = new Map();
+let timeButtons = [];
+let opening = 0;
+let closing = 0;
+let hourHeight = 80;
+let lastCutoff = null;
+let visibleRoomCount = -1;
+let previewSurface = null;
 let roomBookings = [];
-
-// Wurde die Verfügbarkeit erfolgreich geladen?
 let availabilityReady = false;
-
-// Veraltete API-Antworten erkennen
 let availabilityRequest = 0;
-
-// Dialogmodus: create, edit oder view
+let availabilityController = null;
 let dialogMode = "create";
-
-// ID der aktuell bearbeiteten Buchung
 let activeBookingId = "";
-
-// Verhindert mehrfaches Speichern oder Löschen
+let originalStart = null;
 let busy = false;
+let uncertainWrite = false;
+let initialized = false;
 
-
-/* =========================================================
-   02. HILFSFUNKTIONEN
-   ========================================================= */
-
-// Kurzform für document.getElementById()
-function $(id) {
-    return document.getElementById(id);
-}
-
-
-// Uhrzeit in Minuten seit Mitternacht umrechnen
-// Beispiel: "09:30" → 570
 function timeToMinutes(time) {
-
-    const [hours, minutes] = time.split(":").map(Number);
-
-    return hours * 60 + minutes;
-
+    if (typeof time !== "string" || !/^\d{2}:\d{2}$/.test(time)) return NaN;
+    const [h, m] = time.split(":").map(Number);
+    return h >= 0 && h <= 24 && m >= 0 && m < 60 && (h !== 24 || m === 0) ? h * 60 + m : NaN;
 }
-
-
-// Minuten wieder in eine Uhrzeit umwandeln
-// Beispiel: 570 → "09:30"
 function minutesToTime(minutes) {
-
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-
-    return (
-        String(hours).padStart(2, "0") +
-        ":" +
-        String(mins).padStart(2, "0")
-    );
-
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
-
-
-// Lokales Datum im SQLite-Format YYYY-MM-DD
 function getLocalDate(now = new Date()) {
-
-    const year = now.getFullYear();
-
-    const month = String(
-        now.getMonth() + 1
-    ).padStart(2, "0");
-
-    const day = String(
-        now.getDate()
-    ).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
-
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
-
-
-// Fehlermeldung innerhalb des Dialogs anzeigen
-function showError(message) {
-
-    $("booking-error").textContent = message;
-    $("booking-error").hidden = false;
-
+function nowMinutes(now = new Date()) {
+    return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 + now.getMilliseconds() / 60000;
 }
-
-
-// Fehlermeldung ausblenden
-function clearError() {
-
-    $("booking-error").textContent = "";
-    $("booking-error").hidden = true;
-
+// Ein Slot muss in der Zukunft beginnen; vergangene Tage sind vollständig gesperrt.
+function firstBookableMinute(day, now = new Date()) {
+    const today = getLocalDate(now);
+    if (!day || day < today) return closing;
+    if (day > today) return opening;
+    return Math.min(closing, Math.max(opening, (Math.floor(nowMinutes(now) / STEP) + 1) * STEP));
 }
-
-
-// Alle Uhrzeit-Optionen wieder freigeben
-function resetTimeOptions() {
-
-    const selects = [
-        $("booking-start"),
-        $("booking-end")
-    ];
-
-    for (const select of selects) {
-
-        for (const option of select.options) {
-
-            option.disabled = false;
-            option.hidden = false;
-
-        }
-
-    }
-
-}
-
-
-// Prüfen, ob eine bestimmte Option auswählbar ist
-function isValidOption(select, value) {
-
-    return Array.from(select.options).some(
-        option =>
-            option.value === value &&
-            !option.disabled
-    );
-
-}
-
-
-// Prüfen, ob zwei Zeiträume kollidieren
 function overlaps(start, end, booking) {
-
-    return (
-        booking.start_time < end &&
-        booking.end_time > start
-    );
-
+    return booking.start < end && booking.end > start;
 }
-
-
-// Status des Speichern-Buttons aktualisieren
-function updateSubmitButton() {
-
-    const start = $("booking-start").value;
-    const end = $("booking-end").value;
-
-    $("booking-submit").disabled =
-
-        busy ||
-        !availabilityReady ||
-        dialogMode === "view" ||
-        !start ||
-        !end ||
-        !isValidOption($("booking-start"), start) ||
-        !isValidOption($("booking-end"), end) ||
-        start >= end;
-
+function interval(start, end) {
+    const a = timeToMinutes(start), b = timeToMinutes(end);
+    return Number.isFinite(a) && Number.isFinite(b) && a < b ? {start:a, end:b} : null;
 }
-
-
-// Formular für vergangene Buchungen sperren
-function setReadOnly(readOnly) {
-
-    const fields = [
-        "booking-title",
-        "booking-date",
-        "booking-start",
-        "booking-end"
-    ];
-
-    for (const id of fields) {
-
-        $(id).disabled = readOnly;
-
+function setText(element, value) {
+    if (element && element.textContent !== value) element.textContent = value;
+}
+function setHidden(element, value) {
+    if (element && element.hidden !== value) element.hidden = value;
+}
+function indexRooms() {
+    const headings = new Map(Array.from(calendar.querySelectorAll(".room-heading"), h => [h.dataset.roomId, h]));
+    const names = new Set();
+    for (const column of calendar.querySelectorAll(".room-column")) {
+        let instruments = [];
+        try {
+            instruments = JSON.parse(column.dataset.instruments || "[]");
+            if (!Array.isArray(instruments)) instruments = [];
+        } catch { instruments = []; }
+        instruments = instruments.filter(name => typeof name === "string" && name.trim());
+        instruments.forEach(name => names.add(name));
+        const bookings = Array.from(column.querySelectorAll(".booking"), b => interval(b.dataset.start, b.dataset.end)).filter(Boolean);
+        bookings.sort((a,b) => a.start-b.start);
+        roomIndex.set(column.dataset.roomId, {
+            column, heading: headings.get(column.dataset.roomId), surface: column.querySelector(".room-surface"),
+            name: column.dataset.name, bookable: column.dataset.bookable !== "0", instruments: new Set(instruments), bookings
+        });
     }
-
-    $("booking-submit").hidden = readOnly;
-
+    const select = $("instrument-filter");
+    for (const name of Array.from(names).sort((a,b) => a.localeCompare(b,"de"))) select.add(new Option(name,name));
+    if (!names.size) select.title = "In der Datenbank sind noch keine Instrumentenzuordnungen vorhanden.";
+    timeButtons = Array.from(calendar.querySelectorAll(".time-filter-button"));
 }
 
-
-/* =========================================================
-   03. BUCHUNGSDIALOG
-   ========================================================= */
-
-
-// Dialog für eine NEUE Buchung öffnen
-function openBooking(element) {
-
-    if (busy) return;
-
-    $("booking-title")
-    .querySelectorAll('[data-legacy="true"]')
-    .forEach(option => option.remove());
-
-    // Alte API-Anfragen ungültig machen
-    availabilityRequest++;
-    availabilityReady = false;
-    roomBookings = [];
-
-    // Neuen Dialogzustand setzen
-    dialogMode = "create";
-    activeBookingId = "";
-
-    setReadOnly(false);
-    resetTimeOptions();
-    clearError();
-
-    // Versteckte Formularfelder zurücksetzen
-    $("booking-id").value = "";
-
-    if ($("booking-mode")) {
-        $("booking-mode").value = "create";
-    }
-
-    // Überschrift und Buttons zurücksetzen
-    $("dialog-title").textContent = "Neue Buchung";
-
-    $("booking-submit").textContent =
-        "Buchung bestätigen";
-
-    $("delete-booking-button").hidden = true;
-
-    $("booking-title").value = "Probe";
-
-    // Daten des angeklickten Kalenderfeldes
-    const roomId = element.dataset.room;
-    const roomName = element.dataset.name;
-    const startTime = element.dataset.time;
-
-    const calendar = $("calendar-grid");
-
-    // Raum und Datum übernehmen
-    $("booking-room").value = roomId;
-    $("booking-room-name").value = roomName;
-    updateBookingRoomDetails(roomId);
-    $("booking-date").value = calendar.dataset.date;
-
-    // Standarddauer: 60 Minuten
-    const closingTime =
-        Number(calendar.dataset.endHour) * 60;
-
-    const endMinutes = Math.min(
-        timeToMinutes(startTime) + 60,
-        closingTime
-    );
-
-    const endTime = minutesToTime(endMinutes);
-
-    // Angeklickte Uhrzeit ausdrücklich übernehmen
-    $("booking-start").value = startTime;
-    $("booking-end").value = endTime;
-
-    $("booking-dialog").showModal();
-
-    // Erst nach dem Laden der Verfügbarkeit
-    // werden die endgültigen Optionen gesetzt
-    loadAvailability(startTime, endTime);
-
-}
-
-
-// Dialog für eine BESTEHENDE Buchung öffnen
-function openEditBooking(element) {
-
-    if (busy) return;
-
-    $("booking-title")
-    .querySelectorAll('[data-legacy="true"]')
-    .forEach(option => option.remove());
-
-    availabilityRequest++;
-    availabilityReady = false;
-    roomBookings = [];
-
-    const booking = element.dataset;
-
-    // Ohne gültige Buchungs-ID keine Bearbeitung
-    if (!/^[1-9]\d*$/.test(booking.id || "")) {
-
-        console.error(
-            "Buchungs-ID fehlt oder ist ungültig:",
-            booking
-        );
-
-        alert("Diese Buchung hat keine gültige ID.");
-
-        return;
-
-    }
-
-    const bookingStart = new Date(
-        `${booking.date}T${booking.start}:00`
-    );
-
-    const isPast = bookingStart <= new Date();
-
-    // WICHTIG:
-    // Die Buchungs-ID bleibt zusätzlich in JavaScript
-    // gespeichert und nicht nur im HTML-Formular.
-    activeBookingId = booking.id;
-
-    dialogMode = isPast ? "view" : "edit";
-
-    setReadOnly(false);
-    resetTimeOptions();
-    clearError();
-
-    // Bestehende Buchungsdaten übernehmen
-    $("booking-id").value = activeBookingId;
-
-    if ($("booking-mode")) {
-        $("booking-mode").value = dialogMode;
-    }
-
-    $("booking-room").value = booking.room;
-    $("booking-room-name").value = booking.name;
-    updateBookingRoomDetails(booking.room);
-    const titleSelect = $("booking-title");
-
-    // Ältere Buchungen mit freiem Titel weiterhin unterstützen.
-    if (!Array.from(titleSelect.options).some(
-        option => option.value === booking.title
-    )) {
-        const option = new Option(booking.title, booking.title);
-        option.dataset.legacy = "true";
-        titleSelect.add(option);
-    }
-
-    titleSelect.value = booking.title;
-    $("booking-date").value = booking.date;
-
-    $("booking-start").value = booking.start;
-    $("booking-end").value = booking.end;
-
-    // Dialog entsprechend dem Modus gestalten
-    $("dialog-title").textContent = isPast
-        ? "Buchungsdetails"
-        : "Buchung bearbeiten";
-
-    $("booking-submit").textContent =
-        "Änderungen speichern";
-
-    $("delete-booking-button").hidden = isPast;
-
-    $("booking-dialog").showModal();
-
-    console.log(
-        "Dialogmodus:", dialogMode,
-        "Buchungs-ID:", activeBookingId
-    );
-
-    // Vergangene Buchungen nur anzeigen
-    if (isPast) {
-
-        setReadOnly(true);
-
-        $("availability-info").hidden = true;
-
-        updateSubmitButton();
-
-        return;
-
-    }
-
-    // Eigene Buchung wird bei der API ausgeschlossen.
-    // Ursprüngliche Zeiten werden bevorzugt.
-    loadAvailability(booking.start, booking.end);
-
-}
-
-
-// Buchungsdialog schließen
-function closeBooking() {
-
-    if (busy) return;
-
-    $("booking-dialog").close();
-
-}
-
-
-// Dialogzustand beim Schließen zurücksetzen
-function resetDialogState() {
-
-    availabilityRequest++;
-    availabilityReady = false;
-
-    roomBookings = [];
-
-    activeBookingId = "";
-    dialogMode = "create";
-
-    clearError();
-
-}
-
-
-/* =========================================================
-   04. ECHTZEITKALENDER
-   ========================================================= */
-
-
-// Rote Linie für die aktuelle Uhrzeit positionieren
-function updateCurrentTime() {
-
-    const calendar = $("calendar-grid");
-
+// 02 · Kalender: ein interaktives Raster pro Raum, ein gemeinsamer Timer
+function updateCurrentTime(now = new Date()) {
     if (!calendar) return;
-
-    const line = $("current-time-line");
-    const label = $("current-time-label");
-
-    if (!line || !label) return;
-
-    const now = new Date();
-
-    const today = getLocalDate(now);
-
-    const selectedDate = calendar.dataset.date;
-
-    const startHour = Number(
-        calendar.dataset.startHour
-    );
-
-    const endHour = Number(
-        calendar.dataset.endHour
-    );
-
-    const currentMinutes =
-        now.getHours() * 60 +
-        now.getMinutes() +
-        now.getSeconds() / 60;
-
-    // Linie nur heute und innerhalb der Öffnungszeiten
-    if (
-        selectedDate !== today ||
-        currentMinutes < startHour * 60 ||
-        currentMinutes >= endHour * 60
-    ) {
-
-        line.style.display = "none";
-
-        return;
-
-    }
-
-        // Tatsächliche Höhe der Raumspalten verwenden
-    const roomColumn = calendar.querySelector(
-        ".room-column:not([hidden])"
-    );
-
-    if (!roomColumn) {
-
-        line.style.display = "none";
-
-        return;
-
-    }
-
-    const totalMinutes =
-        (endHour - startHour) * 60;
-
-    const elapsedMinutes =
-        currentMinutes - startHour * 60;
-
-    const progress =
-        elapsedMinutes / totalMinutes;
-
-    const top =
-        roomColumn.offsetTop +
-        progress * roomColumn.offsetHeight;
-
-    // Position der Linie setzen
-    line.style.top = `${top}px`;
-    line.style.display = "block";
-
-    // Uhrzeit anzeigen
-    label.textContent = minutesToTime(
-        Math.floor(currentMinutes)
-    );
-
+    const line = $("current-time-line"), label = $("current-time-label");
+    const minute = nowMinutes(now);
+    const show = !calendar.hidden && calendar.dataset.date === getLocalDate(now) && minute >= opening && minute < closing;
+    setHidden(line, !show);
+    if (!show) return;
+    // Feste Rastermaße aus dem Template; kein offsetHeight/Layout-Read nötig.
+    line.style.top = `calc(var(--calendar-header-height, 64px) + ${(minute-opening)*hourHeight/60}px)`;
+    setText(label, minutesToTime(Math.floor(minute)));
 }
-
-
-// Vergangene Kalenderfelder sperren
-function updatePastSlots() {
-
-    const calendar = $("calendar-grid");
-
-    if (!calendar) return;
-
-    const selectedDate = calendar.dataset.date;
-
-    const now = new Date();
-    const today = getLocalDate(now);
-
-    const currentMinutes =
-        now.getHours() * 60 +
-        now.getMinutes() +
-        now.getSeconds() / 60;
-
-    const slots = calendar.querySelectorAll(
-        ".hour-slot"
-    );
-
-    slots.forEach(slot => {
-
-        if (!slot.dataset.time) return;
-
-        const slotMinutes = timeToMinutes(
-            slot.dataset.time
-        );
-
-        const isPast =
-            selectedDate < today ||
-            (
-                selectedDate === today &&
-                slotMinutes < currentMinutes
-            );
-
-        slot.disabled = isPast;
-
-    });
-
+function updatePastSlots(now = new Date()) {
+    if (!calendar) return false;
+    const cutoff = firstBookableMinute(calendar.dataset.date, now);
+    if (cutoff === lastCutoff) return false;
+    lastCutoff = cutoff;
+    calendar.style.setProperty("--past-height", `${100 * (cutoff-opening)/(closing-opening)}%`);
+    for (const room of roomIndex.values()) {
+        const disabled = !room.bookable || cutoff >= closing;
+        if (room.surface.disabled !== disabled) room.surface.disabled = disabled;
+    }
+    clearPreview();
+    return true;
 }
-
-
-// Gesamten Echtzeitkalender aktualisieren
 function updateCalendar() {
-
-    updateCurrentTime();
-    updatePastSlots();
-
-}
-
-
-/* =========================================================
-   05. VERFÜGBARKEITSPRÜFUNG
-   ========================================================= */
-
-
-// Buchungen für Raum und Datum vom Server abrufen
-async function loadAvailability(
-    preferredStart = null,
-    preferredEnd = null
-) {
-
-    if (dialogMode === "view") return;
-
-    const roomId = $("booking-room").value;
-    const selectedDate = $("booking-date").value;
-
-    // Bisherige Auswahl merken, bevor Optionen
-    // verändert oder deaktiviert werden.
-    const desiredStart =
-        preferredStart || $("booking-start").value;
-
-    const desiredEnd =
-        preferredEnd || $("booking-end").value;
-
-    const requestId = ++availabilityRequest;
-
-    availabilityReady = false;
-
-    updateSubmitButton();
-
-    $("booking-start").disabled = true;
-    $("booking-end").disabled = true;
-
-    $("availability-info").hidden = false;
-
-    $("availability-title").textContent =
-        "Verfügbarkeit wird geprüft …";
-
-    $("availability-description").textContent = "";
-
-    try {
-
-        // URL-Parameter für die API erstellen
-        const params = new URLSearchParams({
-            room_id: roomId,
-            date: selectedDate
-        });
-
-        // ENTSCHEIDEND:
-        // Beim Bearbeiten die eigene Buchung ignorieren.
-        if (
-            dialogMode === "edit" &&
-            activeBookingId
-        ) {
-
-            params.set(
-                "exclude_id",
-                activeBookingId
-            );
-
-        }
-
-        console.log(
-            "Availability:",
-            params.toString()
-        );
-
-        const response = await fetch(
-            `/api/availability?${params}`,
-            { cache: "no-store" }
-        );
-
-        if (!response.ok) {
-
-            throw new Error(
-                "Verfügbarkeit konnte nicht geladen werden."
-            );
-
-        }
-
-        const data = await response.json();
-
-        // Alte Antworten nicht mehr verarbeiten
-        if (
-            requestId !== availabilityRequest ||
-            !$("booking-dialog").open
-        ) {
-
-            return;
-
-        }
-
-        if (!Array.isArray(data.bookings)) {
-
-            throw new Error(
-                "Ungültige API-Antwort."
-            );
-
-        }
-
-        // Sicherheitshalber nach Startzeit sortieren
-        roomBookings = data.bookings.sort(
-            (a, b) =>
-                a.start_time.localeCompare(
-                    b.start_time
-                )
-        );
-
-        availabilityReady = true;
-
-        resetTimeOptions();
-
-        // Gewünschte Uhrzeiten nach dem Reset übernehmen
-        updateStartTimeOptions(desiredStart);
-
-        updateEndTimeOptions(desiredEnd);
-
-        $("booking-start").disabled =
-            !$("booking-start").value;
-
-        updateSubmitButton();
-
-    } catch (error) {
-
-        if (requestId !== availabilityRequest) {
-
-            return;
-
-        }
-
-        availabilityReady = false;
-
-        $("availability-title").textContent =
-            "Verfügbarkeit nicht abrufbar";
-
-        $("availability-description").textContent =
-            "Bitte wähle das Datum erneut aus.";
-
-        console.error(error);
-
-        updateSubmitButton();
-
-    }
-
-}
-
-
-/* =========================================================
-   06. UHRZEIT-AUSWAHL
-   ========================================================= */
-
-
-// Verfügbare Startzeiten ermitteln
-function updateStartTimeOptions(
-    preferredStart = null
-) {
-
-    const start = $("booking-start");
-    const end = $("booking-end");
-
-    const selectedDate = $("booking-date").value;
-
+    if (!calendar || document.hidden) return;
     const now = new Date();
-    const today = getLocalDate(now);
-
-    const currentMinutes =
-        now.getHours() * 60 +
-        now.getMinutes() +
-        now.getSeconds() / 60;
-
-    // Auswahl vor dem Filtern speichern
-    const desiredStart =
-        preferredStart || start.value;
-
-    for (const option of start.options) {
-
-        const time = option.value;
-
-        const timeMinutes = timeToMinutes(time);
-
-        // Vergangene Zeiten ausschließen
-        const isPast =
-            selectedDate < today ||
-            (
-                selectedDate === today &&
-                timeMinutes < currentMinutes
-            );
-
-        // Kleinste mögliche Buchung: 15 Minuten
-        const minimumEnd = minutesToTime(
-            timeMinutes + 15
-        );
-
-        // Auch teilweise belegte Viertelstunden
-        // dürfen nicht auswählbar sein.
-        const isOccupied = roomBookings.some(
-            booking =>
-                overlaps(
-                    time,
-                    minimumEnd,
-                    booking
-                )
-        );
-
-        const hasEndOption = Array.from(
-            end.options
-        ).some(
-            option => option.value === minimumEnd
-        );
-
-        option.disabled =
-            isPast ||
-            isOccupied ||
-            !hasEndOption;
-
-        option.hidden = option.disabled;
-
-    }
-
-    // Bevorzugte Startzeit unbedingt erhalten
-    if (
-        desiredStart &&
-        isValidOption(start, desiredStart)
-    ) {
-
-        start.value = desiredStart;
-
-        return;
-
-    }
-
-    // Falls nicht verfügbar:
-    // nächste freie Zeit AB der gewünschten Uhrzeit.
-    // Nicht automatisch auf 08:00 zurückspringen.
-    const nextAvailable = Array.from(
-        start.options
-    ).find(
-        option =>
-            !option.disabled &&
-            (
-                !desiredStart ||
-                option.value >= desiredStart
-            )
-    );
-
-    start.value = nextAvailable
-        ? nextAvailable.value
-        : "";
-
-    // Wenn später keine freie Zeit mehr vorhanden ist,
-    // keine andere Uhrzeit stillschweigend auswählen.
-    if (!start.value && desiredStart) {
-
-        const anyAvailable = Array.from(
-            start.options
-        ).some(
-            option => !option.disabled
-        );
-
-        if (anyAvailable) {
-
-            showError(
-                "Ab der gewählten Uhrzeit ist keine Buchung mehr möglich. Bitte wähle eine andere Startzeit."
-            );
-
+    const boundaryChanged = updatePastSlots(now);
+    if (boundaryChanged && $("only-free-rooms").checked) applyCalendarFilters(now);
+    else updateCurrentTime(now);
+    // Offener Dialog: abgelaufene Startzeiten nur beim Viertelstundenwechsel prüfen.
+    if (boundaryChanged && $("booking-dialog").open && availabilityReady && dialogMode !== "view" && !busy) {
+        if (dialogMode === "edit" && originalStart && originalStart <= now) {
+            availabilityReady = false;
+            showError("Diese Buchung hat inzwischen begonnen. Bitte Dialog schließen und Kalender neu laden.");
+            syncControls();
+        } else {
+            updateStartTimeOptions(field("start").value);
+            updateEndTimeOptions(field("end").value);
         }
-
     }
-
 }
-
-
-// Endzeit auf den tatsächlich freien Zeitraum begrenzen
-function updateEndTimeOptions(
-    preferredEnd = null
-) {
-
-    const start = $("booking-start");
-    const end = $("booking-end");
-
-    const info = $("availability-info");
-    const title = $("availability-title");
-
-    const description =
-        $("availability-description");
-
-    if (
-        !availabilityReady ||
-        dialogMode === "view"
-    ) {
-
-        updateSubmitButton();
-
-        return;
-
-    }
-
-    // Keine Startzeit verfügbar
-    if (!start.value) {
-
-        end.value = "";
-        end.disabled = true;
-
-        info.hidden = false;
-
-        title.textContent =
-            "Keine Startzeit ausgewählt";
-
-        description.textContent =
-            "Bitte wähle eine verfügbare Uhrzeit.";
-
-        updateSubmitButton();
-
-        return;
-
-    }
-
-    // Bisher gewünschte Endzeit merken
-    const desiredEnd =
-        preferredEnd || end.value;
-
-    // Nächste bestehende Buchung finden
-    const nextBooking = roomBookings.find(
-        booking =>
-            booking.start_time > start.value
-    );
-
-    // Letzte Uhrzeit des Tages, beispielsweise 22:00
-    const closingTime =
-        end.options[end.options.length - 1].value;
-
-    // Tatsächliche Grenze der Verfügbarkeit
-    const maxEnd = nextBooking
-        ? (
-            nextBooking.start_time < closingTime
-                ? nextBooking.start_time
-                : closingTime
-        )
-        : closingTime;
-
-    // Erlaubte Endzeiten bestimmen
-    for (const option of end.options) {
-
-        const allowed =
-
-            option.value > start.value &&
-            option.value <= maxEnd &&
-
-            !roomBookings.some(
-                booking =>
-                    overlaps(
-                        start.value,
-                        option.value,
-                        booking
-                    )
-            );
-
-        option.disabled = !allowed;
-        option.hidden = !allowed;
-
-    }
-
-    const availableOptions = Array.from(
-        end.options
-    ).filter(
-        option => !option.disabled
-    );
-
-    // Gewünschte Endzeit erhalten, falls möglich
-    if (
-        desiredEnd &&
-        isValidOption(end, desiredEnd)
-    ) {
-
-        end.value = desiredEnd;
-
-    } else {
-
-        // Standarddauer: höchstens 60 Minuten
-        const standardEnd = minutesToTime(
-            timeToMinutes(start.value) + 60
-        );
-
-        const suitableOptions =
-            availableOptions.filter(
-                option =>
-                    option.value <= standardEnd
-            );
-
-        end.value =
-
-            suitableOptions[
-                suitableOptions.length - 1
-            ]?.value ||
-
-            availableOptions[0]?.value ||
-
-            "";
-
-    }
-
-    end.disabled = !end.value;
-
-    // Letzte tatsächlich buchbare Endzeit im 15-Minuten-Raster
-    const latestBookable =
-        availableOptions[
-            availableOptions.length - 1
-        ]?.value;
-
-    if (!latestBookable) {
-
-        title.textContent =
-            "Keine Buchung möglich";
-
-        description.textContent =
-            "Es sind weniger als 15 Minuten verfügbar.";
-
-        updateSubmitButton();
-
-        return;
-
-    }
-
-    // Maximale Buchungsdauer berechnen
-    const maxDuration =
-        timeToMinutes(latestBookable) -
-        timeToMinutes(start.value);
-
-    info.hidden = false;
-
-    title.textContent =
-        `Verfügbar bis ${maxEnd} Uhr`;
-
-    description.textContent =
-        `Maximal ${maxDuration} Minuten buchbar.`;
-
-    if (
-        nextBooking &&
-        nextBooking.start_time <= closingTime
-    ) {
-
-        description.textContent +=
-            " Danach folgt eine weitere Buchung.";
-
-    } else {
-
-        description.textContent +=
-            " Danach endet die Öffnungszeit.";
-
-    }
-
-    updateSubmitButton();
-
+function isRoomAvailable(room, start, duration, now = new Date()) {
+    if (!room.bookable || !Number.isFinite(start) || !Number.isFinite(duration) || duration < STEP || start < firstBookableMinute(calendar.dataset.date, now) || start < opening || start+duration > closing) return false;
+    return !room.bookings.some(b => overlaps(start,start+duration,b));
 }
-
-
-/* =========================================================
-   07. BUCHUNGEN SPEICHERN
-   ========================================================= */
-
-
-async function saveBooking(event) {
-
-    // Normales Abschicken des Formulars verhindern
+function applyCalendarFilters(now = new Date()) {
+    if (!calendar) return;
+    const instrument = $("instrument-filter").value;
+    const onlyFree = $("only-free-rooms").checked;
+    const time = $("availability-filter-time").value;
+    const duration = Number($("availability-filter-duration").value);
+    const start = timeToMinutes(time);
+    let count = 0;
+    clearPreview();
+    for (const room of roomIndex.values()) {
+        const visible = (!instrument || room.instruments.has(instrument)) && (!onlyFree || isRoomAvailable(room,start,duration,now));
+        setHidden(room.column,!visible);
+        setHidden(room.heading,!visible);
+        if (visible) count++;
+    }
+    if (visibleRoomCount !== count) {
+        visibleRoomCount = count;
+        calendar.style.setProperty("--room-count",String(Math.max(1,count)));
+        setHidden(calendar,count===0);
+        setHidden($("no-matching-rooms"),count!==0);
+        setText($("room-filter-count"),`${count} von ${roomIndex.size} Räumen`);
+    }
+    for (const button of timeButtons) {
+        const active = onlyFree && button.dataset.time === time;
+        button.classList.toggle("active-time-filter",active);
+        button.setAttribute("aria-pressed",String(active));
+    }
+    updateCurrentTime(now);
+}
+function resetCalendarFilters() {
+    $("instrument-filter").value = "";
+    $("availability-filter-time").value = "";
+    $("availability-filter-duration").value = "60";
+    $("only-free-rooms").checked = false;
+    applyCalendarFilters();
+}
+function chooseFilterTime() {
+    const select = $("availability-filter-time");
+    if (select.value) return;
+    const minimum = firstBookableMinute(calendar.dataset.date);
+    const options = Array.from(select.options).filter(o=>o.value);
+    select.value = options.find(o=>timeToMinutes(o.value)>=minimum)?.value || options.at(-1)?.value || "";
+}
+function toggleTimeFilter(time) {
+    const checkbox = $("only-free-rooms"), select = $("availability-filter-time");
+    const active = checkbox.checked && select.value === time;
+    checkbox.checked = !active;
+    select.value = active ? "" : time;
+    applyCalendarFilters();
+}
+// Mausposition in exakte Viertelstunde umrechnen. Nur ein Rechteck wird gelesen.
+function minuteAtPointer(surface,event) {
+    const rect = surface.getBoundingClientRect();
+    if (!rect.height || event.clientY < rect.top || event.clientY >= rect.bottom) return NaN;
+    return opening + Math.min((closing-opening)/STEP-1,Math.floor((event.clientY-rect.top)/rect.height*(closing-opening)/STEP))*STEP;
+}
+function clearPreview(surface = previewSurface) {
+    if (surface) {
+        surface.removeAttribute("data-preview");
+        surface.removeAttribute("data-preview-label");
+        surface.style.removeProperty("--preview-top");
+        if (surface === previewSurface) previewSurface = null;
+    }
+}
+function showPreview(surface,minute) {
+    const room = roomIndex.get(surface.closest(".room-column").dataset.roomId);
+    if (!room || !isRoomAvailable(room,minute,STEP)) { clearPreview(); clearPreview(surface); return false; }
+    if (previewSurface !== surface) clearPreview();
+    const label = minutesToTime(minute);
+    if (surface.dataset.previewLabel !== label) {
+        surface.style.setProperty("--preview-top",`${(minute-opening)*hourHeight/60}px`);
+        surface.dataset.previewLabel = label;
+        surface.dataset.preview = "true";
+    }
+    previewSurface = surface;
+    return true;
+}
+function keyboardMinute(surface) {
+    const room = roomIndex.get(surface.closest(".room-column").dataset.roomId);
+    if (!room) return NaN;
+    const chosen = Number(surface.dataset.keyboardMinute);
+    if (surface.dataset.keyboardMinute && isRoomAvailable(room,chosen,STEP)) return chosen;
+    const filterTime = timeToMinutes($("availability-filter-time").value);
+    if (isRoomAvailable(room,filterTime,STEP)) return filterTime;
+    for (let minute=firstBookableMinute(calendar.dataset.date);minute<closing;minute+=STEP) if (isRoomAvailable(room,minute,STEP)) return minute;
+    return NaN;
+}
+function openSurfaceBooking(surface,minute) {
+    const roomId = surface.closest(".room-column").dataset.roomId, room = roomIndex.get(roomId);
+    if (!room || !isRoomAvailable(room,minute,STEP)) return;
+    openBooking({dataset:{room:roomId,name:room.name,time:minutesToTime(minute)}});
+}
+function onCalendarClick(event) {
+    const booking = event.target.closest(".booking");
+    if (booking) { openEditBooking(booking); return; }
+    const time = event.target.closest(".time-filter-button");
+    if (time) { toggleTimeFilter(time.dataset.time); return; }
+    const surface = event.target.closest(".room-surface");
+    if (!surface || surface.disabled) return;
+    openSurfaceBooking(surface,event.detail===0 ? keyboardMinute(surface) : minuteAtPointer(surface,event));
+}
+function onCalendarKey(event) {
+    const surface = event.target.closest(".room-surface");
+    if (!surface || surface.disabled || !["ArrowUp","ArrowDown","Home","End"].includes(event.key)) return;
     event.preventDefault();
-
-    if (
-        busy ||
-        !availabilityReady ||
-        dialogMode === "view"
-    ) {
-
-        return;
-
+    const room = roomIndex.get(surface.closest(".room-column").dataset.roomId);
+    const current = keyboardMinute(surface);
+    const direction = ["ArrowUp","End"].includes(event.key) ? -1 : 1;
+    let candidate = event.key==="Home" ? firstBookableMinute(calendar.dataset.date) : event.key==="End" ? closing-STEP : Number.isFinite(current) ? current+direction*STEP : firstBookableMinute(calendar.dataset.date);
+    for (;candidate>=opening && candidate<closing;candidate+=direction*STEP) {
+        if (!isRoomAvailable(room,candidate,STEP)) continue;
+        surface.dataset.keyboardMinute=String(candidate);
+        surface.setAttribute("aria-label",`Termin in ${room.name} um ${minutesToTime(candidate)} Uhr auswählen`);
+        showPreview(surface,candidate);
+        // Tastaturwahl bei langen Spalten sichtbar halten, ohne die ganze Spalte zu scrollen.
+        const rect=surface.getBoundingClientRect(), wrapper=calendar.parentElement;
+        const viewport=wrapper.getBoundingClientRect(), y=rect.top+(candidate-opening)*hourHeight/60;
+        const header=room.heading.getBoundingClientRect().height;
+        if(y<viewport.top+header) wrapper.scrollTop-=viewport.top+header-y;
+        else if(y+hourHeight/4>viewport.bottom) wrapper.scrollTop+=y+hourHeight/4-viewport.bottom;
+        break;
     }
-
-    clearError();
-
-    // Prüfen, ob beim Bearbeiten eine ID existiert
-    if (
-        dialogMode === "edit" &&
-        !/^[1-9]\d*$/.test(activeBookingId)
-    ) {
-
-        showError(
-            "Buchungs-ID fehlt. Bearbeitung abgebrochen."
-        );
-
-        return;
-
-    }
-
-    const start = $("booking-start").value;
-    const end = $("booking-end").value;
-
-    if (
-        !isValidOption($("booking-start"), start) ||
-        !isValidOption($("booking-end"), end) ||
-        start >= end
-    ) {
-
-        showError(
-            "Bitte wähle einen gültigen Zeitraum."
-        );
-
-        return;
-
-    }
-
-    // Formulardaten auslesen
-    const formData = new FormData(
-        event.currentTarget
-    );
-
-    /*
-       WICHTIGSTE FEHLERKORREKTUR:
-
-       Die Buchungs-ID wird ausdrücklich in die
-       Formulardaten geschrieben.
-
-       Dadurch ist die ID beim Abschicken nicht
-       allein vom versteckten HTML-Feld abhängig.
-    */
-
-    formData.set(
-        "booking_id",
-        dialogMode === "edit"
-            ? activeBookingId
-            : ""
-    );
-
-    formData.set("mode", dialogMode);
-
-    console.log(
-        "Gesendete Buchungsdaten:",
-        Object.fromEntries(formData)
-    );
-
-    busy = true;
-
-    updateSubmitButton();
-
-    $("delete-booking-button").disabled = true;
-
-    try {
-
-        const response = await fetch("/book", {
-
-            method: "POST",
-            body: formData
-
-        });
-
-        // Erfolgreich gespeichert:
-        // zum aktualisierten Kalender wechseln
-        if (response.redirected && response.ok) {
-
-            window.location.href = response.url;
-
-            return;
-
-        }
-
-        // Buchungskonflikt
-        if (response.status === 409) {
-
-            // Verfügbarkeit erneut vom Server laden
-            await loadAvailability(start, end);
-
-            showError(
-                "Dieser Zeitraum ist inzwischen belegt. Bitte überprüfe die aktualisierten Uhrzeiten."
-            );
-
-        } else if (!response.ok) {
-
-            // Fehlermeldung von Flask anzeigen
-            showError(
-                await response.text()
-            );
-
-        } else {
-
-            showError(
-                "Unerwartete Serverantwort."
-            );
-
-        }
-
-    } catch (error) {
-
-        console.error(error);
-
-        showError(
-            "Die Buchung konnte nicht gespeichert werden. Bitte überprüfe deine Verbindung."
-        );
-
-    } finally {
-
-        busy = false;
-
-        $("delete-booking-button").disabled = false;
-
-        updateSubmitButton();
-
-    }
-
 }
 
+// 03 · Buchungsdialog: Zustand, Ausstattung, Verfügbarkeit
+function showError(message="") {
+    setText(field("error"),message);
+    setHidden(field("error"),!message);
+}
+function clearError() { showError(); }
+function isValidOption(select,value=select.value) {
+    return !!value && Array.from(select.options).some(option=>option.value===value&&!option.disabled);
+}
+function resetTimeOptions() {
+    for (const select of [field("start"),field("end")]) for (const option of select.options) {option.disabled=false;option.hidden=false;}
+}
+function syncControls() {
+    const readOnly=dialogMode==="view";
+    const hasStart=Array.from(field("start").options).some(o=>!o.disabled);
+    field("title").disabled=readOnly||busy;
+    field("date").disabled=readOnly||busy;
+    field("start").disabled=readOnly||busy||!availabilityReady||!hasStart;
+    field("end").disabled=readOnly||busy||!availabilityReady||!isValidOption(field("start"));
+    field("submit").hidden=readOnly;
+    field("submit").disabled=readOnly||busy||uncertainWrite||!availabilityReady||!field("title").value||!field("date").value||!isValidOption(field("start"))||!isValidOption(field("end"))||field("start").value>=field("end").value;
+    $("delete-booking-button").hidden=dialogMode!=="edit";
+    $("delete-booking-button").disabled=busy||uncertainWrite||(originalStart!==null && originalStart<=new Date());
+    field("close").disabled=busy;
+}
+function cancelAvailability() {
+    availabilityRequest++;
+    availabilityController?.abort();
+    availabilityController=null;
+    availabilityReady=false;
+}
+function prepareDialog(mode,id="") {
+    cancelAvailability();
+    roomBookings=[]; dialogMode=mode; activeBookingId=String(id); originalStart=null; uncertainWrite=false;
+    resetTimeOptions();
+    field("title").querySelectorAll('[data-legacy="true"]').forEach(o=>o.remove());
+    field("id").value=activeBookingId;
+    field("mode").value=mode;
+    setText($("dialog-title"),mode==="create"?"Neue Buchung":mode==="edit"?"Buchung bearbeiten":"Buchungsdetails");
+    setText(field("submit"),mode==="edit"?"Änderungen speichern":"Buchung bestätigen");
+    setHidden($("availability-info"),true);
+    clearError();
+    syncControls();
+}
+function updateBookingRoomDetails(roomId) {
+    const room=roomIndex.get(String(roomId)), details=field("room-details");
+    if (!room) { setHidden(details,true); return; }
+    const instruments=field("room-instruments");
+    const fragment=document.createDocumentFragment();
+    for (const symbol of room.heading?.querySelectorAll(".calendar-instrument")||[]) {
+        const item=document.createElement("span"); item.className="booking-instrument";
+        const copy=symbol.cloneNode(true);
+        copy.setAttribute("aria-hidden","true");
+        item.appendChild(copy);
+        const text=document.createElement("span");
+        const count=Number(symbol.dataset.quantity);
+        const model=[symbol.dataset.manufacturer,symbol.dataset.model].filter(Boolean).join(" ");
+        text.textContent=`${count>1?count+" × ":""}${symbol.dataset.instrument||symbol.title}${model?" · "+model:""}`;
+        item.appendChild(text); fragment.appendChild(item);
+    }
+    instruments.replaceChildren(fragment);
+    if (!instruments.children.length) setText(instruments,"Keine Instrumente erfasst");
+    const data=room.column.dataset, metrics=[];
+    if (data.size && data.size!=="None") metrics.push(`${data.size} m²`);
+    if (data.capacity && data.capacity!=="None") metrics.push(`${data.capacity} Personen`);
+    setText(field("room-metrics"),metrics.join(" · ")); setHidden(field("room-metrics"),!metrics.length);
+    const equipment=data.equipment && data.equipment!=="None" ? data.equipment : "";
+    setText(field("room-equipment"),equipment); setHidden(field("room-equipment"),!equipment);
+    field("room-detail-link").href=data.detailUrl;
+    setHidden(details,false);
+}
+function openBooking(element) {
+    if (busy||$("booking-dialog").open||element.disabled) return;
+    const {room,name,time}=element.dataset, minute=timeToMinutes(time), data=roomIndex.get(String(room));
+    if (!data || !isRoomAvailable(data,minute,STEP)) return;
+    prepareDialog("create");
+    field("room").value=room; field("room-name").value=name;
+    updateBookingRoomDetails(room);
+    field("date").min=getLocalDate(); field("date").value=calendar.dataset.date;
+    field("title").value="Probe";
+    field("start").value=time;
+    const end=minutesToTime(Math.min(closing,minute+60)); field("end").value=end;
+    $("booking-dialog").showModal();
+    loadAvailability(time,end);
+}
+function openEditBooking(element) {
+    if (busy||$("booking-dialog").open) return;
+    const booking=element.dataset;
+    if (!/^[1-9]\d*$/.test(booking.id||"")) {console.error("Ungültige Buchungs-ID",booking.id);return;}
+    const start=new Date(`${booking.date}T${booking.start}:00`), past=start<=new Date();
+    prepareDialog(past?"view":"edit",booking.id); originalStart=start;
+    field("room").value=booking.room; field("room-name").value=booking.name;
+    updateBookingRoomDetails(booking.room);
+    const titles=field("title");
+    if (!Array.from(titles.options).some(o=>o.value===booking.title)) {const option=new Option(booking.title,booking.title);option.dataset.legacy="true";titles.add(option);}
+    titles.value=booking.title;
+    field("date").min=past?"":getLocalDate(); field("date").value=booking.date;
+    field("start").value=booking.start; field("end").value=booking.end;
+    $("booking-dialog").showModal();
+    syncControls();
+    if (!past) loadAvailability(booking.start,booking.end);
+}
+function closeBooking() {if(!busy&&$("booking-dialog").open) $("booking-dialog").close();}
+function resetDialogState() {
+    cancelAvailability(); roomBookings=[]; activeBookingId=""; dialogMode="create"; originalStart=null; uncertainWrite=false; clearError();
+}
+function updateStartTimeOptions(preferredStart=field("start").value) {
+    const start=field("start"), day=field("date").value;
+    const cutoff=firstBookableMinute(day), endTimes=new Set(Array.from(field("end").options,o=>o.value));
+    for (const option of start.options) {
+        const minute=timeToMinutes(option.value);
+        const blocked=!Number.isFinite(minute)||minute<cutoff||minute+STEP>closing||!endTimes.has(minutesToTime(minute+STEP))||roomBookings.some(b=>overlaps(minute,minute+STEP,b));
+        option.disabled=blocked;option.hidden=blocked;
+    }
+    // Angefragte Startzeit nie stillschweigend verschieben.
+    start.value=isValidOption(start,preferredStart)?preferredStart:"";
+    if(!start.value&&preferredStart&&Array.from(start.options).some(o=>!o.disabled)) showError("Die gewählte Startzeit ist nicht mehr frei. Bitte wähle eine andere Uhrzeit.");
+}
+function updateEndTimeOptions(preferredEnd=field("end").value) {
+    if (!availabilityReady||dialogMode==="view") {syncControls();return;}
+    const start=field("start"), end=field("end"), info=$("availability-info");
+    const title=$("availability-title"), description=$("availability-description");
+    setHidden(info,false);
+    if(!isValidOption(start)) {
+        for(const option of end.options){option.disabled=true;option.hidden=true;}
+        end.value="";
+        const any=Array.from(start.options).some(o=>!o.disabled);
+        setText(title,any?"Bitte Startzeit auswählen":"Keine Verfügbarkeit");
+        setText(description,any?"Die maximale Dauer wird danach angezeigt.":"Für diesen Tag sind keine freien Viertelstunden vorhanden.");
+        syncControls();return;
+    }
+    const begin=timeToMinutes(start.value);
+    const next=roomBookings.find(b=>b.start>begin);
+    const limit=Math.min(closing,next?next.start:closing);
+    const valid=[];
+    for(const option of end.options) {
+        const minute=timeToMinutes(option.value);
+        const allowed=Number.isFinite(minute)&&minute>begin&&minute<=limit&&!roomBookings.some(b=>overlaps(begin,minute,b));
+        option.disabled=!allowed;option.hidden=!allowed;
+        if(allowed) valid.push(option.value);
+    }
+    end.value=valid.includes(preferredEnd)?preferredEnd:valid.filter(t=>timeToMinutes(t)<=begin+60).at(-1)||valid[0]||"";
+    const last=valid.at(-1);
+    setText(title,last?`Verfügbar bis ${minutesToTime(limit)} Uhr`:"Keine Verfügbarkeit");
+    setText(description,last?`Maximal ${timeToMinutes(last)-begin} Minuten buchbar. ${next&&next.start<=closing?"Danach folgt eine weitere Buchung.":"Danach endet die Öffnungszeit."}`:"Bitte eine andere Startzeit wählen.");
+    syncControls();
+}
+async function loadAvailability(preferredStart=field("start").value,preferredEnd=field("end").value) {
+    if (dialogMode==="view") return;
+    cancelAvailability();
+    const requestId=availabilityRequest, controller=new AbortController(); availabilityController=controller;
+    const day=field("date").value;
+    syncControls();setHidden($("availability-info"),false);
+    if(!day||!field("date").checkValidity()) {
+        setText($("availability-title"),"Bitte gültiges Datum wählen");setText($("availability-description"),"");availabilityController=null;return;
+    }
+    setText($("availability-title"),"Verfügbarkeit wird geprüft …");setText($("availability-description"),"");
+    const timeout=setTimeout(()=>controller.abort(),READ_TIMEOUT);
+    try {
+        const params=new URLSearchParams({room_id:field("room").value,date:day});
+        if(dialogMode==="edit") params.set("exclude_id",activeBookingId);
+        const response=await fetch(`/api/availability?${params}`,{cache:"no-store",signal:controller.signal});
+        if(!response.ok) throw new Error(`API-Fehler ${response.status}`);
+        const data=await response.json();
+        if(requestId!==availabilityRequest||!$("booking-dialog").open) return;
+        if(!Array.isArray(data.bookings)) throw new Error("Ungültige API-Antwort");
+        const parsed=data.bookings.map(b=>interval(b.start_time,b.end_time));
+        if(parsed.some(b=>!b)) throw new Error("Ungültige Buchungszeiten in API-Antwort");
+        roomBookings=parsed.sort((a,b)=>a.start-b.start);
+        availabilityReady=true;resetTimeOptions();
+        updateStartTimeOptions(preferredStart);updateEndTimeOptions(preferredEnd);
+    } catch(error) {
+        if(requestId!==availabilityRequest) return;
+        availabilityReady=false;
+        setText($("availability-title"),"Verfügbarkeit nicht abrufbar");
+        setText($("availability-description"),"Bitte Datum ändern oder Dialog erneut öffnen.");
+        console.error(error);syncControls();
+    } finally {clearTimeout(timeout);if(availabilityController===controller)availabilityController=null;}
+}
 
-/* =========================================================
-   08. BUCHUNGEN LÖSCHEN
-   ========================================================= */
-
-
+// 04 · Schreibzugriffe: Zeitlimit, Konfliktbehandlung, kein automatischer Retry
+async function postWithTimeout(url,options={}) {
+    const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),WRITE_TIMEOUT);
+    try {
+        const response=await fetch(url,{...options,method:"POST",signal:controller.signal});
+        // Auch das Lesen einer Fehlermeldung unterliegt dem Zeitlimit.
+        const errorText=response.ok?"":await response.text();
+        return {ok:response.ok,redirected:response.redirected,url:response.url,status:response.status,errorText};
+    } finally {clearTimeout(timeout);}
+}
+async function saveBooking(event) {
+    event.preventDefault();
+    if(busy||uncertainWrite||!availabilityReady||dialogMode==="view")return;
+    if(dialogMode==="edit"&&!/^[1-9]\d*$/.test(activeBookingId)) {showError("Buchungs-ID fehlt. Bearbeitung abgebrochen.");return;}
+    clearError();
+    if(!field("form").reportValidity())return;
+    const start=field("start").value,end=field("end").value;
+    if(!isValidOption(field("start"),start)||!isValidOption(field("end"),end)||start>=end||timeToMinutes(start)<firstBookableMinute(field("date").value)) {showError("Bitte wähle einen gültigen zukünftigen Zeitraum.");return;}
+    const data=new FormData(event.currentTarget);
+    data.set("booking_id",dialogMode==="edit"?activeBookingId:"");data.set("mode",dialogMode);
+    busy=true;syncControls();
+    try {
+        const response=await postWithTimeout(field("form").action,{body:data});
+        if(response.redirected&&response.ok){window.location.assign(response.url);return;}
+        if(response.status===409){await loadAvailability(start,end);showError("Dieser Zeitraum ist inzwischen belegt. Bitte prüfe die aktualisierten Zeiten.");}
+        else if(!response.ok)showError(response.errorText||`Fehler ${response.status}`);
+        else {uncertainWrite=true;showError("Unerwartete Serverantwort. Bitte Kalender neu laden und Buchung prüfen.");}
+    } catch(error) {console.error(error);uncertainWrite=true;showError("Verbindung unterbrochen oder Zeitlimit erreicht. Buchung möglicherweise gespeichert: Bitte Kalender vor einem erneuten Versuch neu laden.");}
+    finally {busy=false;syncControls();}
+}
 async function deleteBooking() {
-
-    if (
-        busy ||
-        dialogMode !== "edit" ||
-        !/^[1-9]\d*$/.test(activeBookingId)
-    ) {
-
-        return;
-
-    }
-
-    const confirmed = window.confirm(
-        "Möchtest du diese Buchung wirklich löschen?"
-    );
-
-    if (!confirmed) return;
-
-    clearError();
-
-    busy = true;
-
-    updateSubmitButton();
-
-    $("delete-booking-button").disabled = true;
-
+    if(busy||uncertainWrite||dialogMode!=="edit"||!/^\d+$/.test(activeBookingId)||originalStart<=new Date())return;
+    if(!window.confirm("Möchtest du diese Buchung wirklich löschen?"))return;
+    busy=true;clearError();syncControls();
     try {
-
-        const response = await fetch(
-
-            `/bookings/${activeBookingId}/delete`,
-
-            {
-                method: "POST"
-            }
-
-        );
-
-        if (response.redirected && response.ok) {
-
-            window.location.href = response.url;
-
-            return;
-
-        }
-
-        if (!response.ok) {
-
-            showError(
-                await response.text()
-            );
-
-        } else {
-
-            showError(
-                "Unerwartete Serverantwort."
-            );
-
-        }
-
-    } catch (error) {
-
-        console.error(error);
-
-        showError(
-            "Die Buchung konnte nicht gelöscht werden."
-        );
-
-    } finally {
-
-        busy = false;
-
-        $("delete-booking-button").disabled = false;
-
-        updateSubmitButton();
-
-    }
-
+        const response=await postWithTimeout(`/bookings/${encodeURIComponent(activeBookingId)}/delete`);
+        if(response.redirected&&response.ok){window.location.assign(response.url);return;}
+        if(!response.ok)showError(response.errorText||`Fehler ${response.status}`);
+        else {uncertainWrite=true;showError("Unerwartete Serverantwort. Bitte Kalender neu laden.");}
+    } catch(error) {console.error(error);uncertainWrite=true;showError("Verbindung unterbrochen. Bitte Kalender neu laden und prüfen, ob die Buchung gelöscht wurde.");}
+    finally {busy=false;syncControls();}
 }
 
-
-/* =========================================================
-   09. INITIALISIERUNG
-   ========================================================= */
-
-
-document.addEventListener(
-    "DOMContentLoaded",
-
-    function () {
-
-        // Echtzeitkalender starten
-        updateCalendar();
-
-        setInterval(
-            updateCalendar,
-            10000
-        );
-
-        window.addEventListener(
-            "resize",
-            updateCurrentTime
-        );
-
-        // Auf Unterseiten ohne Buchungsdialog
-        // werden keine Formular-Events benötigt.
-        if (!$("booking-dialog")) return;
-
-        // Benötigte HTML-Elemente überprüfen
-        const requiredIds = [
-
-            "booking-id",
-            "booking-room",
-            "booking-room-name",
-            "booking-title",
-            "booking-date",
-            "booking-start",
-            "booking-end",
-            "booking-form",
-            "booking-submit",
-            "booking-error",
-            "dialog-title",
-            "delete-booking-button",
-            "availability-info",
-            "availability-title",
-            "availability-description"
-
-        ];
-
-        const missingIds = requiredIds.filter(
-            id => !$(id)
-        );
-
-        if (missingIds.length > 0) {
-
-            console.error(
-                "Fehlende HTML-Elemente:",
-                missingIds
-            );
-
-            if ($("booking-submit")) {
-
-                $("booking-submit").disabled = true;
-
-            }
-
-            return;
-
+// 05 · Einmalige Initialisierung und zentrale Events
+function initStudio() {
+    if(initialized)return;
+    calendar=$("calendar-grid"); if(!calendar)return;
+    const required=["instrument-filter","availability-filter-time","availability-filter-duration","only-free-rooms","reset-calendar-filters","room-filter-count","no-matching-rooms","current-time-line","current-time-label","booking-dialog","booking-form","booking-id","booking-mode","booking-room","booking-room-name","booking-title","booking-date","booking-start","booking-end","booking-submit","booking-close","booking-error","dialog-title","delete-booking-button","availability-info","availability-title","availability-description","booking-room-details","booking-room-instruments","booking-room-metrics","booking-room-equipment","booking-room-detail-link"];
+    const missing=required.filter(id=>!$(id));
+    if(missing.length){console.error("Studio: fehlende HTML-Elemente",missing);return;}
+    opening=Number(calendar.dataset.startHour)*60;closing=Number(calendar.dataset.endHour)*60;hourHeight=Number(calendar.dataset.hourHeight);
+    if(!Number.isFinite(opening)||!Number.isFinite(closing)||opening>=closing||!(hourHeight>0)){console.error("Studio: ungültige Kalendermaße");return;}
+    initialized=true;indexRooms();
+    // Event Delegation: keine eigenen Listener für Tausende Slots.
+    calendar.addEventListener("click",onCalendarClick);
+    calendar.addEventListener("keydown",onCalendarKey);
+    calendar.addEventListener("pointermove",event=>{
+        const surface=event.target.closest(".room-surface");
+        if(event.pointerType==="touch"||!surface||surface.disabled){clearPreview();return;}
+        showPreview(surface,minuteAtPointer(surface,event));
+    },{passive:true});
+    calendar.addEventListener("pointerleave",()=>clearPreview());
+    calendar.addEventListener("focusin",event=>{
+        const surface=event.target.closest(".room-surface");
+        if(surface&&!surface.disabled&&surface.matches(":focus-visible")) {
+            const minute=keyboardMinute(surface);
+            if(Number.isFinite(minute)){surface.dataset.keyboardMinute=String(minute);surface.setAttribute("aria-label",`Termin in ${surface.closest(".room-column").dataset.name} um ${minutesToTime(minute)} Uhr auswählen`);showPreview(surface,minute);}
         }
-
-        // Datum verändert:
-        // Belegung erneut vom Server laden.
-        $("booking-date").addEventListener(
-            "change",
-            () => {
-
-                clearError();
-
-                loadAvailability();
-
-            }
-        );
-
-        // Startzeit verändert:
-        // mögliche Endzeiten neu berechnen.
-        $("booking-start").addEventListener(
-            "change",
-            () => {
-
-                clearError();
-
-                updateEndTimeOptions();
-
-            }
-        );
-
-        // Endzeit verändert
-        $("booking-end").addEventListener(
-            "change",
-            updateSubmitButton
-   
+    });
+    calendar.addEventListener("focusout",event=>{if(event.target.matches(".room-surface"))clearPreview(event.target);});
+    $("instrument-filter").addEventListener("change",()=>applyCalendarFilters());
+    $("availability-filter-duration").addEventListener("change",()=>applyCalendarFilters());
+    $("availability-filter-time").addEventListener("change",()=>{$("only-free-rooms").checked=!!$("availability-filter-time").value;applyCalendarFilters();});
+    $("only-free-rooms").addEventListener("change",()=>{if($("only-free-rooms").checked)chooseFilterTime();applyCalendarFilters();});
+    $("reset-calendar-filters").addEventListener("click",resetCalendarFilters);
+    const dialog=$("booking-dialog");
+    field("date").addEventListener("change",()=>{clearError();loadAvailability();});
+    field("start").addEventListener("change",()=>{clearError();updateEndTimeOptions();});
+    field("end").addEventListener("change",syncControls);
+    field("title").addEventListener("change",syncControls);
+    field("form").addEventListener("submit",saveBooking);
+    field("close").addEventListener("click",closeBooking);
+    $("delete-booking-button").addEventListener("click",deleteBooking);
+    dialog.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
+    dialog.addEventListener("close",resetDialogState);
+    updatePastSlots();applyCalendarFilters();
+    // Keine Netzwerkabfrage: Linie alle 10 s, sonst nur bei neuem Zeitfenster arbeiten.
+    setInterval(updateCalendar,CLOCK_INTERVAL);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)updateCalendar();});
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initStudio,{once:true});
+else initStudio();
